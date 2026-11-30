@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
-    "@webaudiomodules/sdk": "0.0.12"
+    "@webaudiomodules/sdk": "0.0.12",
+    "wasm-media-encoders": "0.7.0"
   }
 }

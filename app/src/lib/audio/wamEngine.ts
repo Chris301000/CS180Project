@@ -46,7 +46,7 @@ const midi = (time: number, bytes: [number, number, number]): WamEvent => ({ typ
 export type WamEngine = InstrumentEngine & { plugin: PluginHandle }
 
 export function createWamEngine(
-  context: AudioContext,
+  context: BaseAudioContext,
   output: AudioNode,
   initial: WamPlugin,
   loader: WamLoader = defaultLoader,
