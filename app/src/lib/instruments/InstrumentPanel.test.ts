@@ -2,7 +2,7 @@ import { fireEvent, render } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import InstrumentPanel from './InstrumentPanel.svelte'
 import Knob from '../ui/Knob.svelte'
-import { createInstrument, createWamInstrument, WAM_PLUGINS, type Instrument } from './definitions'
+import { createInstrument, createWamInstrument, PLUGIN_REQUESTS_URL, WAM_PLUGINS, type Instrument } from './definitions'
 
 /** An audio engine with no plugins, for editors that don't need one. */
 const noPlugins = { start: async () => {}, getPlugin: () => undefined, onChannelsChange: () => () => {} }
@@ -107,6 +107,18 @@ describe('InstrumentPanel', () => {
     const { getByRole, onChange } = setup()
     await fireEvent.change(getByRole('combobox'), { target: { value: `wam:${WAM_PLUGINS[0].url}` } })
     expect(onChange).toHaveBeenCalledWith(createWamInstrument(WAM_PLUGINS[0]))
+  })
+
+  it('opens the issues page for Request More Plugins, and keeps the current synth', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const { getByRole, getByText, onChange } = setup(createInstrument('fm'))
+    const picker = getByRole('combobox') as HTMLSelectElement
+    const { value } = getByText('Request More Plugins') as HTMLOptionElement
+    await fireEvent.change(picker, { target: { value } })
+    expect(open).toHaveBeenCalledExactlyOnceWith(PLUGIN_REQUESTS_URL, '_blank', 'noopener,noreferrer')
+    expect(picker.value).toBe('fm')
+    expect(onChange).not.toHaveBeenCalled()
+    open.mockRestore()
   })
 
   it("shows a song's unapproved plugin in the picker without offering it", () => {
