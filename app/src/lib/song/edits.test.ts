@@ -109,6 +109,18 @@ describe('song-level edits', () => {
 })
 
 describe('History', () => {
+  it('starts over with nothing to undo or redo after a reset', () => {
+    const history = new History('a')
+    history.push('b')
+    history.push('c')
+    history.undo()
+    history.reset('new')
+    expect(history.current).toBe('new')
+    expect(history.canUndo).toBe(false)
+    expect(history.canRedo).toBe(false)
+    expect(history.undo()).toBe('new')
+  })
+
   it('undoes and redoes', () => {
     const history = new History('a')
     history.push('b')

@@ -1,5 +1,5 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
-import { tick } from 'svelte'
+import { flushSync, tick } from 'svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.svelte'
 import { RecordingBackend } from './lib/audio/recordingBackend'
@@ -8,10 +8,13 @@ import { createDemoSong, songFromNotes } from './lib/song/song'
 
 const key = (init: KeyboardEventInit) => window.dispatchEvent(new KeyboardEvent('keydown', init))
 
-function setup() {
+/** Starts the app and picks a template in the startup dialog. Most tests want the demo song to work with. */
+function setup(template = 'Demo') {
   const { container, getByLabelText, getByTestId, getByText, queryByRole } = render(App, {
     backend: new RecordingBackend(),
   })
+  ;(getByText(template, { selector: 'button' }) as HTMLButtonElement).click()
+  flushSync()
   const grid = container.querySelector('.grid')!
   const notes = () => container.querySelectorAll('.note').length
   // Top row of the grid, where the demo song has no notes.
@@ -194,10 +197,38 @@ describe('instrument window', () => {
 })
 
 describe('new song', () => {
-  it('replaces the song with an empty one, and undo brings the old one back', async () => {
+  it('shows the startup dialog and leaves the song alone until something is picked', async () => {
+    const { notes, getByText, queryByRole } = setup()
+    const start = notes()
+    await fireEvent.click(getByText('New'))
+    expect(queryByRole('dialog', { name: 'Start a project' })).toBeTruthy()
+    expect(notes()).toBe(start)
+  })
+
+  it('opens the dialog with Alt+N too', () => {
+    const { queryByRole } = setup()
+    key({ code: 'KeyN', altKey: true })
+    flushSync()
+    expect(queryByRole('dialog', { name: 'Start a project' })).toBeTruthy()
+  })
+
+  it('keeps the song and its undo steps when the dialog is closed', async () => {
+    const { notes, addNote, getByText, getByLabelText, queryByRole } = setup()
+    await addNote()
+    const edited = notes()
+    await fireEvent.click(getByText('New'))
+    key({ key: 'Escape' })
+    flushSync()
+    expect(queryByRole('dialog')).toBeNull()
+    expect(notes()).toBe(edited)
+    expect(getByLabelText('Undo')).toHaveProperty('disabled', false)
+  })
+
+  it('replaces the song with the picked template, and undo brings the old one back', async () => {
     const { notes, getByText, getByLabelText } = setup()
     const start = notes()
     await fireEvent.click(getByText('New'))
+    await fireEvent.click(getByText('Blank'))
     expect(notes()).toBe(0)
     ;(getByLabelText('Undo') as HTMLButtonElement).click()
     await tick()
@@ -230,6 +261,8 @@ describe('guest mode', () => {
   function setupGuest() {
     const onExit = vi.fn()
     const view = render(App, { backend: new RecordingBackend(), guest: { onExit } })
+    view.getByRole('button', { name: 'Demo' }).click()
+    flushSync()
     return { ...view, onExit }
   }
 
@@ -260,6 +293,98 @@ describe('guest mode', () => {
     ask.mockReturnValue(true)
     await fireEvent.click(getByText('Log in / Sign up'))
     expect(onExit).toHaveBeenCalledOnce()
+    ask.mockRestore()
+  })
+})
+
+describe('startup dialog', () => {
+  function launch() {
+    const view = render(App, { backend: new RecordingBackend() })
+    const dialog = () => view.queryByRole('dialog')
+    const button = (name: string) => view.getByRole('button', { name }) as HTMLButtonElement
+    const openFile = async (text: string) => {
+      const input = view.getByTestId('song-file-input') as HTMLInputElement
+      await fireEvent.change(input, { target: { files: [new File([text], 'song.litedaw.json')] } })
+    }
+    const notes = () => view.container.querySelectorAll('.note').length
+    return { ...view, dialog, button, openFile, notes }
+  }
+
+  it('shows on launch over a blank song', () => {
+    const { dialog, notes } = launch()
+    expect(dialog()).toBeTruthy()
+    expect(notes()).toBe(0)
+  })
+
+  it('starts a template as a new project with nothing to undo', () => {
+    const { dialog, button, container } = launch()
+    button('Demo').click()
+    flushSync()
+    expect(dialog()).toBeNull()
+    expect(container.querySelectorAll('.note').length).toBeGreaterThan(0)
+    expect(button('Undo').disabled).toBe(true)
+  })
+
+  it('starts an empty song for Blank', () => {
+    const { dialog, button, notes } = launch()
+    button('Blank').click()
+    flushSync()
+    expect(dialog()).toBeNull()
+    expect(notes()).toBe(0)
+  })
+
+  it('closes with Esc, keeping the empty song', () => {
+    const { dialog, notes } = launch()
+    key({ key: 'Escape' })
+    flushSync()
+    expect(dialog()).toBeNull()
+    expect(notes()).toBe(0)
+  })
+
+  it('ignores the app shortcuts while open', () => {
+    const { dialog, button } = launch()
+    key({ code: 'Space' })
+    flushSync()
+    expect(dialog()).toBeTruthy()
+    expect(button('Play')).toBeTruthy()
+  })
+
+  it('opens a song file as a new project with nothing to undo', async () => {
+    const { dialog, button, openFile, container } = launch()
+    const song = createDemoSong()
+    await openFile(serializeSong(songFromNotes(song, song.patterns[0].notes.slice(0, 2))))
+    await waitFor(() => expect(dialog()).toBeNull())
+    expect(container.querySelectorAll('.note').length).toBe(2)
+    expect(button('Undo').disabled).toBe(true)
+  })
+
+  it('stays open and shows the problem for a bad file', async () => {
+    const { dialog, openFile, getByRole } = launch()
+    await openFile('not a song')
+    await waitFor(() => expect(getByRole('dialog').textContent).toContain('not a song file'))
+    expect(dialog()).toBeTruthy()
+  })
+
+  it('shows on entering guest mode, without My songs', () => {
+    const view = render(App, { backend: new RecordingBackend(), guest: { onExit: vi.fn() } })
+    expect(view.getByRole('dialog')).toBeTruthy()
+    expect(view.queryByRole('button', { name: 'My songs…' })).toBeNull()
+  })
+
+  it.each(['template', 'file'])("doesn't count a newly started %s as unsaved work for a guest", async (kind) => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const onExit = vi.fn()
+    const view = render(App, { backend: new RecordingBackend(), guest: { onExit } })
+    if (kind === 'template') {
+      await fireEvent.click(view.getByRole('button', { name: 'Demo' }))
+    } else {
+      const files = [new File([serializeSong(createDemoSong())], 'song.litedaw.json')]
+      await fireEvent.change(view.getByTestId('song-file-input'), { target: { files } })
+    }
+    await waitFor(() => expect(view.queryByRole('dialog')).toBeNull())
+    await fireEvent.click(view.getByText('Log in / Sign up'))
+    expect(onExit).toHaveBeenCalledOnce()
+    expect(ask).not.toHaveBeenCalled()
     ask.mockRestore()
   })
 })

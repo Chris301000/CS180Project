@@ -1,14 +1,13 @@
 <script lang="ts">
   import PianoRoll from './lib/pianoroll/PianoRoll.svelte'
   import Window from './lib/ui/Window.svelte'
+  import StartupDialog from './lib/ui/StartupDialog.svelte'
   import type { AudioBackend } from './lib/audio/backend'
   import { AudioPlayer } from './lib/audio/player'
   import Playlist from './lib/playlist/Playlist.svelte'
   import InstrumentPanel from './lib/instruments/InstrumentPanel.svelte'
   import type { Instrument } from './lib/instruments/definitions'
   import {
-    createDemoSong,
-    createEmptySong,
     createPattern,
     createTrack,
     findPattern,
@@ -26,6 +25,7 @@
   import { parseSong, serializeSong, SongFileError, SONG_FILE_EXTENSION } from './lib/song/songFile'
   import type { SongStore } from './lib/cloud/songStore'
   import MySongs from './lib/cloud/MySongs.svelte'
+  import { createBlankSong, loadTemplate, TEMPLATES } from './lib/song/templates'
 
   let {
     backend,
@@ -56,7 +56,9 @@
     { label: 'None', beats: 0 },
   ]
 
-  const history = new History(createDemoSong())
+  // The app starts with a blank song, and the startup dialog offers what to
+  // begin with instead.
+  const history = new History(createBlankSong())
 
   // The song is replaced as a whole on each edit (rather than mutated deeply),
   // so $state.raw avoids proxying every note object.
@@ -124,12 +126,48 @@
   async function openSong(file: File) {
     try {
       const loaded = parseSong(await file.text())
+      const name = file.name.replace(/(\.litedaw)?\.json$/i, '') || 'Untitled'
       // An imported file isn't in the account yet; Save will add it as a new song.
-      switchSong(loaded, null, file.name.replace(/(\.litedaw)?\.json$/i, '') || 'Untitled')
+      if (startupOpen) startProject(loaded, name)
+      else switchSong(loaded, null, name)
       fileError = ''
     } catch (err) {
       fileError = err instanceof SongFileError ? err.message : 'Could not read that file.'
     }
+  }
+
+  // The startup dialog, shown on every launch and by New.
+  let startupOpen = $state(true)
+  // Whether it's the launch one. Then the song behind it is only a placeholder,
+  // so what it starts has nothing to undo back to.
+  let launching = true
+
+  function startProject(next: Song, name: string) {
+    switchSong(next, null, name, launching ? { resetHistory: true } : {})
+    openPatternId = next.patterns[0]?.id ?? ''
+    hideStartup()
+  }
+
+  function hideStartup() {
+    startupOpen = false
+    launching = false
+  }
+
+  function startFromTemplate(name: string) {
+    const template = TEMPLATES.find((t) => t.name === name)
+    if (!template || !okToDiscard()) return
+    try {
+      startProject(loadTemplate(template), 'Untitled')
+      fileError = ''
+    } catch (err) {
+      fileError = err instanceof SongFileError ? `The ${name} template is broken: ${err.message}` : `Could not load the ${name} template.`
+    }
+  }
+
+  /** ✕ or Esc. Keeps the song behind the dialog: the open one, or at launch the blank one the app started with. */
+  function closeStartup() {
+    hideStartup()
+    fileError = ''
   }
 
   function onFileChosen(e: Event) {
@@ -161,11 +199,17 @@
    * Signed out, this is an ordinary edit that undo can take back. Signed in,
    * the undo history starts over instead: otherwise undo could bring back the
    * previous song while Save still points at this one, and overwrite it.
+   * `resetHistory` starts it over for everyone, for the dialog shown at launch.
    */
-  function switchSong(next: Song, id: string | null, name: string) {
+  function switchSong(
+    next: Song,
+    id: string | null,
+    name: string,
+    { resetHistory = account !== undefined } = {},
+  ) {
     // The old position may be past the end of the new song.
     transport.stop()
-    if (account) {
+    if (resetHistory) {
       history.reset(next)
       syncHistory()
     } else {
@@ -183,9 +227,10 @@
     return confirm(`You haven't saved ${what}. Discard them?`)
   }
 
+  /** Asks what to start. Nothing is thrown away unless something gets picked, so that's when it's checked. */
   function newSong() {
-    if (!okToDiscard()) return
-    switchSong(createEmptySong(), null, 'Untitled')
+    mySongsOpen = false
+    startupOpen = true
     fileError = ''
   }
 
@@ -225,6 +270,7 @@
       const { summary, song: loaded } = await account.songs.load(id)
       switchSong(loaded, summary.id, summary.name)
       mySongsOpen = false
+      hideStartup()
       fileError = ''
     } catch (err) {
       const reason = err instanceof Error ? err.message : 'unknown error'
@@ -356,6 +402,8 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
+    // The startup dialog handles its own keys, and nothing behind it should react.
+    if (startupOpen) return
     if (e.target instanceof HTMLElement && e.target.closest('input, select, textarea')) return
     const mod = e.metaKey || e.ctrlKey
     if (e.code === 'Space') {
@@ -398,7 +446,7 @@
 
 <div class="app">
   <header class="toolbar">
-    <button class="file" onclick={newSong} title="Start a new, empty song (Alt+N)">New</button>
+    <button class="file" onclick={newSong} title="Start a new project (Alt+N)">New</button>
     {#if account}
       <button class="file" onclick={() => (mySongsOpen = true)} title="Open one of your saved songs (Ctrl/Cmd+O)">
         My songs
@@ -629,6 +677,18 @@
       onOpen={openFromAccount}
       onImport={importFile}
       onClose={() => (mySongsOpen = false)}
+    />
+  {/if}
+
+  <!-- My songs opens in its place, and closing that comes back here. -->
+  {#if startupOpen && !mySongsOpen}
+    <StartupDialog
+      templates={TEMPLATES.map((t) => t.name)}
+      error={fileError}
+      onTemplate={startFromTemplate}
+      onOpen={importFile}
+      onMySongs={account ? () => (mySongsOpen = true) : undefined}
+      onClose={closeStartup}
     />
   {/if}
 </div>

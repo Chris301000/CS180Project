@@ -1,0 +1,5 @@
+# macOS folder settings
+.DS_Store
+
+# VibeWise learner notes (personal)
+.vibe-wise/
