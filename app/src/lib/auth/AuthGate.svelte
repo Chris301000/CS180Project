@@ -14,6 +14,9 @@
   // undefined = still checking for a saved session; null = signed out.
   let session = $state<Session | null | undefined>(undefined)
   let username = $state('')
+  // Guest mode lives only in memory: no account, nothing saved, and a reload
+  // goes back to the login screen.
+  let guest = $state(false)
 
   supabase.auth.getSession().then(({ data }) => (session = data.session))
 
@@ -38,6 +41,8 @@
   <!-- Checking for a saved login; render nothing to avoid a login-screen flash. -->
 {:else if session}
   <App {backend} account={{ username, onLogOut: logOut, songs }} />
+{:else if guest}
+  <App {backend} guest={{ onExit: () => (guest = false) }} />
 {:else}
-  <LoginScreen />
+  <LoginScreen onGuest={() => (guest = true)} />
 {/if}

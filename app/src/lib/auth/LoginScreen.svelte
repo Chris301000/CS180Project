@@ -1,6 +1,9 @@
 <script lang="ts">
   import { logIn, signUp } from './supabase'
 
+  /** Called when the user picks "Continue as guest": no account, nothing saved. */
+  let { onGuest }: { onGuest?: () => void } = $props()
+
   type Mode = 'login' | 'signup'
 
   let mode = $state<Mode>('login')
@@ -115,6 +118,12 @@
     <button class="submit" type="submit" disabled={busy}>
       {busy ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'}
     </button>
+
+    {#if onGuest}
+      <div class="divider"><span>or</span></div>
+      <button class="guest" type="button" onclick={onGuest} disabled={busy}>Continue as guest</button>
+      <p class="hint">No account needed, but your songs won't be saved when you leave.</p>
+    {/if}
   </form>
 </div>
 
@@ -205,6 +214,47 @@
   .submit:disabled {
     opacity: 0.6;
     cursor: default;
+  }
+
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-dim);
+    font-size: 12px;
+  }
+
+  .divider::before,
+  .divider::after {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--line-strong);
+  }
+
+  .guest {
+    padding: 9px;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    background: var(--button);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .guest:hover:not(:disabled) {
+    background: var(--button-hover);
+  }
+
+  .guest:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  .hint {
+    margin: -6px 0 0;
+    color: var(--text-dim);
+    font-size: 12px;
+    text-align: center;
   }
 
   .error,
