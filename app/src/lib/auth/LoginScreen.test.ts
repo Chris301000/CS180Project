@@ -80,3 +80,14 @@ describe('sign up', () => {
     expect((await findByRole('alert')).textContent).toMatch(/username is taken/)
   })
 })
+
+describe('guest mode', () => {
+  it('continues as a guest without contacting Supabase', async () => {
+    const onGuest = vi.fn()
+    const { getByRole } = render(LoginScreen, { onGuest })
+    await fireEvent.click(getByRole('button', { name: 'Continue as guest' }))
+    expect(onGuest).toHaveBeenCalledOnce()
+    expect(mockLogIn).not.toHaveBeenCalled()
+    expect(mockSignUp).not.toHaveBeenCalled()
+  })
+})

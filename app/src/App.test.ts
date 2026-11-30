@@ -225,3 +225,41 @@ describe('opening song files', () => {
     expect(notes()).toBe(start)
   })
 })
+
+describe('guest mode', () => {
+  function setupGuest() {
+    const onExit = vi.fn()
+    const view = render(App, { backend: new RecordingBackend(), guest: { onExit } })
+    return { ...view, onExit }
+  }
+
+  it('works with files only and has no account features', () => {
+    const { getByText, queryByText } = setupGuest()
+    expect(getByText('Guest (not saved)')).toBeTruthy()
+    expect(getByText('Open')).toBeTruthy()
+    expect(queryByText('My songs')).toBeNull()
+    expect(queryByText('Log out')).toBeNull()
+  })
+
+  it('goes back to the login screen straight away when nothing has changed', async () => {
+    const { getByText, onExit } = setupGuest()
+    const ask = vi.spyOn(window, 'confirm')
+    await fireEvent.click(getByText('Log in / Sign up'))
+    expect(ask).not.toHaveBeenCalled()
+    expect(onExit).toHaveBeenCalledOnce()
+    ask.mockRestore()
+  })
+
+  it('warns before leaving with an unsaved song, and stays if the guest cancels', async () => {
+    const { getByText, onExit } = setupGuest()
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await fireEvent.click(getByText('+ Track'))
+    await fireEvent.click(getByText('Log in / Sign up'))
+    expect(ask).toHaveBeenCalledOnce()
+    expect(onExit).not.toHaveBeenCalled()
+    ask.mockReturnValue(true)
+    await fireEvent.click(getByText('Log in / Sign up'))
+    expect(onExit).toHaveBeenCalledOnce()
+    ask.mockRestore()
+  })
+})

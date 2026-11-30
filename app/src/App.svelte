@@ -30,6 +30,7 @@
   let {
     backend,
     account,
+    guest,
   }: {
     backend: AudioBackend
     /**
@@ -38,6 +39,12 @@
      * Omitted in most tests, where the app works with files only.
      */
     account?: { username: string; onLogOut: () => void; songs: SongStore }
+    /**
+     * Using the app without an account. Songs can still be opened from and
+     * downloaded to files, but nothing is kept once the session ends.
+     * `onExit` goes back to the login screen.
+     */
+    guest?: { onExit: () => void }
   } = $props()
 
   const SNAP_OPTIONS = [
@@ -93,7 +100,26 @@
     link.download = `song${SONG_FILE_EXTENSION}`
     link.click()
     URL.revokeObjectURL(url)
+    // There's a copy on disk now, so a guest has nothing to lose by leaving.
+    if (!account) cleanSong = song
   }
+
+  /** Leaves guest mode for the login screen, warning first if the song would be lost. */
+  function exitGuest() {
+    if (!guest) return
+    if (hasChanges && !confirm("You're a guest, so this song isn't saved anywhere. Leave and lose it?")) return
+    transport.stop()
+    guest.onExit()
+  }
+
+  // Guests have nowhere to save, so warn before closing or reloading the tab
+  // would throw their work away.
+  $effect(() => {
+    if (!guest || !hasChanges) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  })
 
   async function openSong(file: File) {
     try {
@@ -473,6 +499,15 @@
       <span class="account">
         <span class="username" title="Signed in">{account.username}</span>
         <button class="file" onclick={account.onLogOut}>Log out</button>
+      </span>
+    {:else if guest}
+      <span class="account">
+        <span class="username" title="Songs aren't saved when you leave. Use Save to download a copy.">
+          Guest (not saved)
+        </span>
+        <button class="file" onclick={exitGuest} title="Log in or sign up to save songs to an account">
+          Log in / Sign up
+        </button>
       </span>
     {/if}
   </header>
