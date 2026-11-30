@@ -1,8 +1,10 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import { flushSync, tick } from 'svelte'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.svelte'
 import { RecordingBackend } from './lib/audio/recordingBackend'
+import { RenderError, type RenderedAudio, type RenderProgress, type SongRenderer } from './lib/audio/render'
+import type { Mp3Maker } from './lib/export/mp3'
 import { serializeSong } from './lib/song/songFile'
 import { createDemoSong, songFromNotes } from './lib/song/song'
 
@@ -315,6 +317,153 @@ describe('renaming and deleting tracks and patterns', () => {
     expect(menu()).toBeNull()
     expect(tracks()).toEqual(['Chords', 'Melody'])
     expect(getByLabelText('Undo')).toHaveProperty('disabled', true)
+  })
+})
+
+describe('exporting', () => {
+  const audio: RenderedAudio = { sampleRate: 44100, channels: [new Float32Array(10), new Float32Array(10)] }
+  const users = {
+    guest: { guest: { onExit: vi.fn() } },
+    'signed-in user': {
+      account: { username: 'chris', onLogOut: vi.fn(), songs: { list: vi.fn(), load: vi.fn(), save: vi.fn(), remove: vi.fn() } },
+    },
+  }
+  type User = keyof typeof users
+
+  function setupExport(user: User = 'guest', renderer: SongRenderer = async () => audio) {
+    const files: { name: string; blob: Blob }[] = []
+    let blob: Blob
+    URL.createObjectURL = vi.fn((b: Blob) => {
+      blob = b
+      return 'blob:test'
+    }) as typeof URL.createObjectURL
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      files.push({ name: this.download, blob })
+    })
+    const mp3Maker = vi.fn<Mp3Maker>(async () => new Blob(['mp3']))
+    const view = render(App, { backend: new RecordingBackend(), renderer, mp3Maker, ...users[user] })
+    view.getByRole('button', { name: 'Demo' }).click()
+    flushSync()
+    const click = (name: string) => fireEvent.click(view.getByRole('button', { name }))
+    const dialog = () => view.queryByRole('dialog', { name: 'Export song' })
+    return { ...view, files, click, dialog, mp3Maker }
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each(Object.keys(users) as User[])('lets a %s export in every format', async (user) => {
+    const { files, click, dialog } = setupExport(user)
+    for (const format of ['JSON', 'MP3', 'WAV']) {
+      await click('Export')
+      await click(`Export as ${format}`)
+      await waitFor(() => expect(dialog()).toBeNull())
+    }
+    expect(files.map((f) => [f.name, f.blob.type])).toEqual([
+      ['Untitled.litedaw.json', 'application/json'],
+      ['Untitled.mp3', 'audio/mpeg'],
+      ['Untitled.wav', 'audio/wav'],
+    ])
+    // 10 stereo 16-bit samples after the 44-byte header.
+    expect(files[2].blob.size).toBe(44 + 40)
+  })
+
+  it('renders the song as it is now', async () => {
+    const renderer = vi.fn<SongRenderer>(async () => audio)
+    const { click, getByText, dialog } = setupExport('guest', renderer)
+    await click('+ Track')
+    await click('Export')
+    await click('Export as WAV')
+    await waitFor(() => expect(dialog()).toBeNull())
+    expect(renderer.mock.lastCall![0].tracks.map((t) => t.name)).toContain('Track 3')
+    expect(getByText('Track 3')).toBeTruthy()
+  })
+
+  it("exports at the toolbar's volume", async () => {
+    const renderer = vi.fn<SongRenderer>(async () => audio)
+    const { click, getByLabelText, dialog } = setupExport('guest', renderer)
+    await fireEvent.input(getByLabelText('Volume'), { target: { value: '0.35' } })
+    await click('Export')
+    await click('Export as WAV')
+    await waitFor(() => expect(dialog()).toBeNull())
+    expect(renderer.mock.lastCall![1]).toBe(0.35)
+  })
+
+  it('shows the progress of a slow export, and stops it when cancelled', async () => {
+    let options: RenderProgress | undefined
+    const { click, dialog, getByRole, queryByRole } = setupExport('guest', (_song, _gain, o) => {
+      options = o
+      return new Promise((_, reject) => o!.signal!.addEventListener('abort', () => reject(o!.signal!.reason)))
+    })
+    await click('Export')
+    await click('Export as WAV')
+    expect(queryByRole('progressbar')).toBeNull()
+    options!.onProgress!(0.5)
+    await tick()
+    expect((getByRole('progressbar') as HTMLProgressElement).value).toBe(0.5)
+    await click('Cancel')
+    expect(options!.signal!.aborted).toBe(true)
+    expect(dialog()).toBeNull()
+    await click('Export')
+    expect(queryByRole('progressbar')).toBeNull()
+    expect(queryByRole('alert')).toBeNull()
+  })
+
+  it('stops making an MP3 when cancelled', async () => {
+    const { click, files, dialog, mp3Maker } = setupExport()
+    let signal: AbortSignal | undefined
+    mp3Maker.mockImplementation((_audio, s) => {
+      signal = s
+      return new Promise((_, reject) => s.addEventListener('abort', () => reject(s.reason)))
+    })
+    await click('Export')
+    await click('Export as MP3')
+    await waitFor(() => expect(signal).toBeTruthy())
+    await click('Cancel')
+    expect(signal!.aborted).toBe(true)
+    expect(dialog()).toBeNull()
+    // Opening it again shows no leftover error.
+    await click('Export')
+    expect(dialog()!.querySelector('[role=alert]')).toBeNull()
+    expect(files).toEqual([])
+  })
+
+  it('shows the problem and stays open when the audio fails', async () => {
+    const { click, files, findByRole, dialog } = setupExport('guest', async () => {
+      throw new RenderError('No such plugin.')
+    })
+    await click('Export')
+    await click('Export as WAV')
+    expect((await findByRole('alert')).textContent).toBe('No such plugin.')
+    expect(dialog()).toBeTruthy()
+    expect(files).toEqual([])
+  })
+
+  it('makes no file if cancelled while rendering', async () => {
+    let finish!: (audio: RenderedAudio) => void
+    const { click, files, dialog } = setupExport('guest', () => new Promise((resolve) => (finish = resolve)))
+    await click('Export')
+    await click('Export as WAV')
+    await click('Cancel')
+    expect(dialog()).toBeNull()
+    finish(audio)
+    await tick()
+    expect(files).toEqual([])
+  })
+
+  it("doesn't count audio as a saved copy of a guest's song, but does JSON", async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const { click, dialog } = setupExport()
+    await click('+ Track')
+    await click('Export')
+    await click('Export as WAV')
+    await waitFor(() => expect(dialog()).toBeNull())
+    await click('Log in / Sign up')
+    expect(ask).toHaveBeenCalledOnce()
+    await click('Export')
+    await click('Export as JSON')
+    await click('Log in / Sign up')
+    expect(ask).toHaveBeenCalledOnce()
   })
 })
 

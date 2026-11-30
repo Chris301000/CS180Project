@@ -29,7 +29,7 @@ export interface InstrumentEngine {
 }
 
 /** Builds the engine for an instrument, sending its sound into `output`. */
-type EngineFactory<T> = (context: AudioContext, output: AudioNode, instrument: T) => InstrumentEngine
+type EngineFactory<T> = (context: BaseAudioContext, output: AudioNode, instrument: T) => InstrumentEngine
 
 /** Per-voice level, low enough that a few notes at once don't clip. */
 const VOICE_GAIN = 0.25
@@ -40,14 +40,14 @@ interface Voice {
   onEnded: (() => void) | null
 }
 
-type VoiceBuilder<T> = (context: AudioContext, output: AudioNode, note: EngineNote, instrument: T) => Voice
+type VoiceBuilder<T> = (context: BaseAudioContext, output: AudioNode, note: EngineNote, instrument: T) => Voice
 
 /**
  * A volume envelope: silent, fades up over `attack`, holds until the note
  * ends, then fades out over `release`. Fading at each end avoids clicks.
  * Returns the gain node and when the sound is fully over.
  */
-function envelope(context: AudioContext, start: number, note: EngineNote, attack: number, release: number) {
+function envelope(context: BaseAudioContext, start: number, note: EngineNote, attack: number, release: number) {
   const releaseAt = start + Math.max(note.duration, attack)
   const end = releaseAt + release
   const peak = VOICE_GAIN * note.velocity
@@ -146,7 +146,7 @@ export const ENGINES: { [K in InstrumentType]: EngineFactory<InstrumentOf<K>> } 
 }
 
 /** Builds the engine for an instrument of any type. */
-export function createEngine(context: AudioContext, output: AudioNode, instrument: Instrument): InstrumentEngine {
+export function createEngine(context: BaseAudioContext, output: AudioNode, instrument: Instrument): InstrumentEngine {
   const factory = ENGINES[instrument.type] as EngineFactory<Instrument>
   return factory(context, output, instrument)
 }

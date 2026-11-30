@@ -3,6 +3,11 @@
   import Window from './lib/ui/Window.svelte'
   import StartupDialog from './lib/ui/StartupDialog.svelte'
   import ItemMenu from './lib/ui/ItemMenu.svelte'
+  import ExportDialog, { type ExportFormat } from './lib/export/ExportDialog.svelte'
+  import { download, safeFileName } from './lib/export/download'
+  import { encodeMp3, type Mp3Maker } from './lib/export/mp3'
+  import { encodeWav } from './lib/export/wav'
+  import { RenderError, renderSong, type SongRenderer } from './lib/audio/render'
   import type { AudioBackend } from './lib/audio/backend'
   import { AudioPlayer } from './lib/audio/player'
   import Playlist from './lib/playlist/Playlist.svelte'
@@ -43,8 +48,13 @@
     backend,
     account,
     guest,
+    renderer = renderSong,
+    mp3Maker = encodeMp3,
   }: {
     backend: AudioBackend
+    /** Make the audio for exports, and an MP3 of it. Replaced in tests. */
+    renderer?: SongRenderer
+    mp3Maker?: Mp3Maker
     /**
      * The signed-in user: their name and Log out go at the right of the toolbar,
      * and Save / My songs use `songs` (their account) instead of files.
@@ -106,16 +116,54 @@
   let fileInput: HTMLInputElement
   let fileError = $state('')
 
-  function saveSong() {
-    const blob = new Blob([serializeSong(song)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `song${SONG_FILE_EXTENSION}`
-    link.click()
-    URL.revokeObjectURL(url)
+  function saveSong(name = 'song') {
+    download(serializeSong(song), 'application/json', `${name}${SONG_FILE_EXTENSION}`)
     // There's a copy on disk now, so a guest has nothing to lose by leaving.
     if (!account) cleanSong = song
+  }
+
+  // Exporting. `exporting` is replaced on every export and cleared on closing
+  // the dialog, so one that was given up on can tell and not hand over a file.
+  let exportOpen = $state(false)
+  let exporting = $state.raw<{ format: ExportFormat; abort: AbortController } | null>(null)
+  let exportError = $state('')
+  /** How much of a slow export is done, 0–1. */
+  let exportProgress = $state<number | null>(null)
+
+  function openExport() {
+    exportError = ''
+    exportOpen = true
+  }
+
+  function closeExport() {
+    exportOpen = false
+    exporting?.abort.abort()
+    exporting = null
+  }
+
+  async function exportSong(format: ExportFormat) {
+    const name = safeFileName(songName)
+    exportError = ''
+    if (format === 'json') {
+      saveSong(name)
+      closeExport()
+      return
+    }
+    const job = { format, abort: new AbortController() }
+    exporting = job
+    exportProgress = null
+    try {
+      const audio = await renderer(song, volume, { signal: job.abort.signal, onProgress: (done) => (exportProgress = done) })
+      if (exporting !== job) return
+      const file = format === 'mp3' ? await mp3Maker(audio, job.abort.signal) : encodeWav(audio)
+      if (exporting !== job) return
+      download(file, format === 'mp3' ? 'audio/mpeg' : 'audio/wav', `${name}.${format}`)
+      closeExport()
+    } catch (err) {
+      if (exporting !== job) return
+      exporting = null
+      exportError = err instanceof RenderError ? err.message : `Couldn't export the song: ${err instanceof Error ? err.message : 'unknown error'}`
+    }
   }
 
   /** Leaves guest mode for the login screen, warning first if the song would be lost. */
@@ -437,8 +485,8 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    // The startup dialog handles its own keys, and nothing behind it should react.
-    if (startupOpen) return
+    // These dialogs handle their own keys, and nothing behind them should react.
+    if (startupOpen || exportOpen) return
     if (e.target instanceof HTMLElement && e.target.closest('input, select, textarea')) return
     const mod = e.metaKey || e.ctrlKey
     if (e.code === 'Space') {
@@ -505,11 +553,11 @@
         Save as new
       </button>
       <span class="save-status" class:unsaved={saveStatus !== 'Saved'}>{saveStatus}</span>
-      <button class="file" onclick={saveSong} title="Download the song as a file">Export</button>
     {:else}
       <button class="file" onclick={() => fileInput.click()} title="Open a song file (Ctrl/Cmd+O)">Open</button>
-      <button class="file" onclick={saveSong} title="Save the song to a file (Ctrl/Cmd+S)">Save</button>
+      <button class="file" onclick={() => saveSong()} title="Save the song to a file (Ctrl/Cmd+S)">Save</button>
     {/if}
+    <button class="file" onclick={openExport} title="Export the song as a project file or audio">Export</button>
     <input
       bind:this={fileInput}
       type="file"
@@ -713,6 +761,16 @@
       onOpen={openFromAccount}
       onImport={importFile}
       onClose={() => (mySongsOpen = false)}
+    />
+  {/if}
+
+  {#if exportOpen}
+    <ExportDialog
+      busy={exporting?.format ?? null}
+      progress={exportProgress}
+      error={exportError}
+      onExport={exportSong}
+      onClose={closeExport}
     />
   {/if}
 
