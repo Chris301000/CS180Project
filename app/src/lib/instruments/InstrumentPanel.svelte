@@ -10,6 +10,7 @@
     createWamInstrument,
     INSTRUMENTS,
     isApprovedPlugin,
+    PLUGIN_REQUESTS_URL,
     WAM_PLUGINS,
     type BuiltinType,
     type Instrument,
@@ -65,6 +66,16 @@
   /** A plugin the song uses that isn't on the approved list, shown so the picker can display it. */
   const unlisted = $derived(instrument.type === 'wam' && !isApprovedPlugin(instrument.url) ? instrument : null)
 
+  /** The picker's last option: not a synth, but a link to where more can be requested. */
+  const REQUEST_PLUGINS = 'request-plugins'
+
+  function onPick(select: HTMLSelectElement) {
+    if (select.value !== REQUEST_PLUGINS) return swap(select.value)
+    // Nothing was swapped, so go back to showing the current synth.
+    select.value = choiceOf(instrument)
+    window.open(PLUGIN_REQUESTS_URL, '_blank', 'noopener,noreferrer')
+  }
+
   function swap(choice: string) {
     if (choice === choiceOf(instrument)) return
     // A new instrument starts from its own defaults, like loading a fresh plugin.
@@ -77,7 +88,7 @@
   <header bind:this={header}>
     <label>
       Synth
-      <select value={choiceOf(instrument)} onchange={(e) => swap(e.currentTarget.value)}>
+      <select value={choiceOf(instrument)} onchange={(e) => onPick(e.currentTarget)}>
         <optgroup label="Built in">
           {#each BUILTIN_TYPES as type (type)}
             <option value={type}>{INSTRUMENTS[type].name}</option>
@@ -91,6 +102,7 @@
             <option value={choiceOf(unlisted)} disabled>{unlisted.name} (not approved)</option>
           {/if}
         </optgroup>
+        <option value={REQUEST_PLUGINS}>Request More Plugins</option>
       </select>
     </label>
     <!-- A range input fires "input" while it moves and "change" once when let go. -->

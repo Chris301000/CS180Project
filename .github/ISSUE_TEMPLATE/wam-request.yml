@@ -1,0 +1,98 @@
+name: Request a WAM plugin
+description: Ask for a Web Audio Module (WAM) plugin to be reviewed for the approved list.
+title: "[WAM request] "
+labels: ["wam-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Plugins on the approved list are code that runs inside Lite DAW, so each one is reviewed before it's added. Reviews are done by volunteers and may take a while.
+
+        This form is public. Don't use it to report a security problem, and don't include passwords, keys or private links.
+
+        **Reviewers:** links here are unchecked. Read the source first, and don't load the plugin in the real app or while signed in.
+
+  - type: input
+    id: name
+    attributes:
+      label: Plugin name
+      placeholder: Synth-101
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What does it do?
+      description: For example, the kind of instrument and what it sounds like.
+    validations:
+      required: true
+
+  - type: input
+    id: source
+    attributes:
+      label: Source code
+      description: A link to the public repository. We can't review plugins without readable source.
+      placeholder: https://github.com/author/plugin
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Exact version or commit
+      description: The review only covers this version. A commit hash is best.
+      placeholder: v1.2.0, or a commit hash
+    validations:
+      required: true
+
+  - type: input
+    id: url
+    attributes:
+      label: Plugin URL
+      description: The https:// address of the plugin's JavaScript module.
+      placeholder: https://example.com/plugin/index.js
+    validations:
+      required: true
+
+  - type: input
+    id: licence
+    attributes:
+      label: Licence
+      description: Its name and a link to it. We need permission to host a copy, so a plugin with no stated licence can't be approved.
+      placeholder: MIT, https://github.com/author/plugin/blob/main/LICENSE
+    validations:
+      required: true
+
+  - type: dropdown
+    id: author
+    attributes:
+      label: Are you the plugin's author?
+      options:
+        - "Yes, I'm the author or a maintainer"
+        - "No, someone else made it"
+    validations:
+      required: true
+
+  - type: textarea
+    id: network
+    attributes:
+      label: What does it load or contact?
+      description: Any other files, sites or services it uses, such as samples or analytics. Write "nothing else" if it only loads its own files.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reason
+    attributes:
+      label: Why should it be added?
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues, and this plugin hasn't been requested already.
+          required: true
+        - label: I understand that a request doesn't guarantee approval, and that only a reviewed pull request adds a plugin to the list.
+          required: true

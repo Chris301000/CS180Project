@@ -138,6 +138,9 @@ export const WAM_PLUGINS: readonly { name: string; url: string }[] = [
   { name: 'Synth-101', url: 'https://www.webaudiomodules.com/community/plugins/burns-audio/synth101/index.js' },
 ]
 
+/** Where users ask for a plugin to be reviewed for the list above. */
+export const PLUGIN_REQUESTS_URL = 'https://github.com/Chris301000/CS180Project/issues'
+
 export const isApprovedPlugin = (url: string) => WAM_PLUGINS.some((p) => p.url === url)
 
 /** A plugin instrument at the plugin's own defaults. */
