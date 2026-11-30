@@ -49,6 +49,49 @@ export const addTrack = (song: Song, track: Track): Song => ({ ...song, tracks: 
 
 export const addPattern = (song: Song, pattern: Pattern): Song => ({ ...song, patterns: [...song.patterns, pattern] })
 
+/** Removes a track and the clips on it. The patterns they played stay. */
+export function removeTrack(song: Song, id: string): Song {
+  const tracks = song.tracks.filter((t) => t.id !== id)
+  if (tracks.length === song.tracks.length) return song
+  return { ...song, tracks, clips: song.clips.filter((c) => c.trackId !== id) }
+}
+
+/** Removes a pattern and every clip that plays it. */
+export function removePattern(song: Song, id: string): Song {
+  const patterns = song.patterns.filter((p) => p.id !== id)
+  if (patterns.length === song.patterns.length) return song
+  return { ...song, patterns, clips: song.clips.filter((c) => c.patternId !== id) }
+}
+
+/** Renames the item with this id. Returns the same list if the name is blank or unchanged. */
+function renameIn<T extends { id: string; name: string }>(items: T[], id: string, name: string): T[] {
+  const trimmed = name.trim()
+  const index = items.findIndex((item) => item.id === id)
+  if (index === -1 || !trimmed || items[index].name === trimmed) return items
+  return items.with(index, { ...items[index], name: trimmed })
+}
+
+export function renameTrack(song: Song, id: string, name: string): Song {
+  const tracks = renameIn(song.tracks, id, name)
+  return tracks === song.tracks ? song : { ...song, tracks }
+}
+
+export function renamePattern(song: Song, id: string, name: string): Song {
+  const patterns = renameIn(song.patterns, id, name)
+  return patterns === song.patterns ? song : { ...song, patterns }
+}
+
+/**
+ * A name for a new item, like "Track 3". Starts from the count, and goes up
+ * if that's taken, which happens once one in the middle has been deleted.
+ */
+export function nextName(prefix: string, items: { name: string }[]): string {
+  const taken = new Set(items.map((item) => item.name))
+  let n = items.length + 1
+  while (taken.has(`${prefix} ${n}`)) n++
+  return `${prefix} ${n}`
+}
+
 /**
  * Changes the song's length in bars. It can't get shorter than the end of the
  * last clip, so shortening never moves or cuts clips.

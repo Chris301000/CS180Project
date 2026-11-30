@@ -36,6 +36,8 @@
     onOpenPattern: (patternId: string) => void
     onNewPattern: () => void
     onAddTrack: () => void
+    /** Called when a track's name or a pattern in the list is right-clicked, with the pointer's place in the browser window. */
+    onItemMenu?: (kind: 'track' | 'pattern', id: string, x: number, y: number) => void
     /** Called with a new horizontal zoom (pixels per tick) when Ctrl+wheel is used. */
     onZoom?: (pxPerTick: number) => void
   }
@@ -52,6 +54,7 @@
     onOpenPattern,
     onNewPattern,
     onAddTrack,
+    onItemMenu,
     onZoom,
   }: Props = $props()
 
@@ -305,6 +308,13 @@
     return { trackId: track.id, start: snapTick(tick, snapFor(e)) }
   }
 
+  function openItemMenu(e: MouseEvent, kind: 'track' | 'pattern', id: string) {
+    e.preventDefault()
+    // On a Mac, Ctrl+click opens the menu but also starts a press.
+    onPatternCancel()
+    onItemMenu?.(kind, id, e.clientX, e.clientY)
+  }
+
   // Ctrl+wheel zooms (see zoom.ts).
   $effect(() =>
     zoomOnCtrlWheel(scroller, {
@@ -362,12 +372,13 @@
         <button
           class="pattern"
           class:selected={pattern.id === selectedPatternId}
-          title="Drag onto a track to place it. Double-click to edit."
+          title="Drag onto a track to place it. Double-click to edit. Right-click to rename or delete."
           onpointerdown={(e) => onPatternDown(e, pattern)}
           onpointermove={onPatternMove}
           onpointerup={onPatternUp}
           onpointercancel={onPatternCancel}
           ondblclick={() => onOpenPattern(pattern.id)}
+          oncontextmenu={(e) => openItemMenu(e, 'pattern', pattern.id)}
         >
           {pattern.name}
         </button>
@@ -404,7 +415,15 @@
 
     <div class="headers">
       {#each shown.tracks as track (track.id)}
-        <div class="header" style:height="{TRACK_HEIGHT}px">{track.name}</div>
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="header"
+          style:height="{TRACK_HEIGHT}px"
+          title="Right-click to rename or delete"
+          oncontextmenu={(e) => openItemMenu(e, 'track', track.id)}
+        >
+          {track.name}
+        </div>
       {/each}
     </div>
 

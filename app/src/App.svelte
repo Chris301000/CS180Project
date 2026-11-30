@@ -2,6 +2,7 @@
   import PianoRoll from './lib/pianoroll/PianoRoll.svelte'
   import Window from './lib/ui/Window.svelte'
   import StartupDialog from './lib/ui/StartupDialog.svelte'
+  import ItemMenu from './lib/ui/ItemMenu.svelte'
   import type { AudioBackend } from './lib/audio/backend'
   import { AudioPlayer } from './lib/audio/player'
   import Playlist from './lib/playlist/Playlist.svelte'
@@ -11,12 +12,23 @@
     createPattern,
     createTrack,
     findPattern,
+    findTrack,
     formatPosition,
     ticksPerBar,
     type Pattern,
     type Song,
   } from './lib/song/song'
-  import { addPattern, addTrack, replacePattern, setBars } from './lib/song/edits'
+  import {
+    addPattern,
+    addTrack,
+    nextName,
+    removePattern,
+    removeTrack,
+    renamePattern,
+    renameTrack,
+    replacePattern,
+    setBars,
+  } from './lib/song/edits'
   import { PIANO_ROLL_ZOOM, PLAYLIST_ZOOM, type ZoomRange } from './lib/ui/zoom'
   import { TITLE_BAR_HEIGHT } from './lib/ui/windowGeometry'
   import { Transport } from './lib/song/transport'
@@ -354,14 +366,37 @@
   }
 
   function newTrack() {
-    edit(addTrack(song, createTrack(`Track ${song.tracks.length + 1}`)))
+    edit(addTrack(song, createTrack(nextName('Track', song.tracks))))
   }
 
   /** Makes an empty pattern (4 bars, or the whole song if shorter), selects it and opens it. */
   function newPattern() {
-    const pattern = createPattern(`Pattern ${song.patterns.length + 1}`, Math.min(4, song.bars) * ticksPerBar(song))
+    const pattern = createPattern(nextName('Pattern', song.patterns), Math.min(4, song.bars) * ticksPerBar(song))
     edit(addPattern(song, pattern))
     openInPianoRoll(pattern.id)
+  }
+
+  // The menu for renaming or deleting a track or pattern, while it's open.
+  let itemMenu = $state<{ kind: 'track' | 'pattern'; id: string; x: number; y: number } | null>(null)
+  const menuItem = $derived(
+    itemMenu && (itemMenu.kind === 'track' ? findTrack(song, itemMenu.id) : findPattern(song, itemMenu.id)),
+  )
+  const menuClipCount = $derived(
+    song.clips.filter((c) => (itemMenu?.kind === 'track' ? c.trackId : c.patternId) === itemMenu?.id).length,
+  )
+
+  function renameMenuItem(name: string) {
+    if (!itemMenu) return
+    const { kind, id } = itemMenu
+    edit(kind === 'track' ? renameTrack(song, id, name) : renamePattern(song, id, name))
+    itemMenu = null
+  }
+
+  function deleteMenuItem() {
+    if (!itemMenu) return
+    const { kind, id } = itemMenu
+    edit(kind === 'track' ? removeTrack(song, id) : removePattern(song, id))
+    itemMenu = null
   }
 
   function onBarsChange(e: Event & { currentTarget: HTMLInputElement }) {
@@ -605,6 +640,7 @@
           onOpenPattern={openInPianoRoll}
           onNewPattern={newPattern}
           onAddTrack={newTrack}
+          onItemMenu={(kind, id, x, y) => (itemMenu = { kind, id, x, y })}
           onZoom={(z) => (playlistZoom = z)}
         />
       </Window>
@@ -677,6 +713,19 @@
       onOpen={openFromAccount}
       onImport={importFile}
       onClose={() => (mySongsOpen = false)}
+    />
+  {/if}
+
+  {#if itemMenu && menuItem}
+    <ItemMenu
+      kind={itemMenu.kind}
+      name={menuItem.name}
+      clipCount={menuClipCount}
+      x={itemMenu.x}
+      y={itemMenu.y}
+      onRename={renameMenuItem}
+      onDelete={deleteMenuItem}
+      onClose={() => (itemMenu = null)}
     />
   {/if}
 

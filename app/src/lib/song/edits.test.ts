@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { addNote, addPattern, addTrack, clampNote, noteAt, removeNotes, replacePattern, setBars, updateNote } from './edits'
+import {
+  addNote,
+  addPattern,
+  addTrack,
+  clampNote,
+  nextName,
+  noteAt,
+  removeNotes,
+  removePattern,
+  removeTrack,
+  renamePattern,
+  renameTrack,
+  replacePattern,
+  setBars,
+  updateNote,
+} from './edits'
 import { History } from './history'
 import { createDemoSong, createNote, createPattern, createTrack, type Pattern } from './song'
 
@@ -90,6 +105,51 @@ describe('song-level edits', () => {
     expect(addTrack(song, track).tracks.at(-1)).toBe(track)
     expect(addPattern(song, pattern).patterns.at(-1)).toBe(pattern)
     expect(song.tracks).toHaveLength(2)
+  })
+
+  it('removes a track with its clips, and keeps the patterns', () => {
+    const song = createDemoSong()
+    const [chords, melody] = song.tracks
+    const next = removeTrack(song, chords.id)
+    expect(next.tracks).toEqual([melody])
+    expect(next.clips).toEqual([song.clips[1]])
+    expect(next.patterns).toBe(song.patterns)
+    expect(song.tracks).toHaveLength(2)
+  })
+
+  it('removes a pattern with all its clips, and keeps the tracks', () => {
+    const song = createDemoSong()
+    const [chords, melody] = song.patterns
+    // Place the first pattern on the other track too.
+    const extra = { ...song.clips[0], id: 'extra', trackId: song.tracks[1].id, start: 1536 }
+    const next = removePattern({ ...song, clips: [...song.clips, extra] }, chords.id)
+    expect(next.patterns).toEqual([melody])
+    expect(next.clips).toEqual([song.clips[1]])
+    expect(next.tracks).toBe(song.tracks)
+  })
+
+  it('renames tracks and patterns, trimming spaces', () => {
+    const song = createDemoSong()
+    const track = renameTrack(song, song.tracks[0].id, '  Keys ')
+    expect(track.tracks.map((t) => t.name)).toEqual(['Keys', 'Melody'])
+    const pattern = renamePattern(song, song.patterns[1].id, 'Lead')
+    expect(pattern.patterns.map((p) => p.name)).toEqual(['Chords', 'Lead'])
+    expect(pattern.patterns[1].notes).toBe(song.patterns[1].notes)
+  })
+
+  it('returns the same song for a blank, unchanged or unknown rename or removal', () => {
+    const song = createDemoSong()
+    expect(renameTrack(song, song.tracks[0].id, '  ')).toBe(song)
+    expect(renameTrack(song, song.tracks[0].id, 'Chords')).toBe(song)
+    expect(renamePattern(song, 'missing', 'New')).toBe(song)
+    expect(removeTrack(song, 'missing')).toBe(song)
+    expect(removePattern(song, 'missing')).toBe(song)
+  })
+
+  it('names new items without repeating a name left after a deletion', () => {
+    expect(nextName('Track', [])).toBe('Track 1')
+    expect(nextName('Track', [{ name: 'Bass' }])).toBe('Track 2')
+    expect(nextName('Track', [{ name: 'Track 1' }, { name: 'Track 3' }])).toBe('Track 4')
   })
 
   it('changes the song length in whole bars', () => {
