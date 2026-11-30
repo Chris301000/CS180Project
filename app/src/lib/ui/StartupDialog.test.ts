@@ -1,0 +1,48 @@
+import { render } from '@testing-library/svelte'
+import { describe, expect, it, vi } from 'vitest'
+import StartupDialog from './StartupDialog.svelte'
+
+function setup(error = '') {
+  const onTemplate = vi.fn()
+  const onOpen = vi.fn()
+  const onClose = vi.fn()
+  const view = render(StartupDialog, { templates: ['Blank', 'Demo'], error, onTemplate, onOpen, onClose })
+  const button = (name: string) => view.getByRole('button', { name }) as HTMLButtonElement
+  return { ...view, button, onTemplate, onOpen, onClose }
+}
+
+describe('StartupDialog', () => {
+  it('lists the templates and reports which one is picked', () => {
+    const { button, onTemplate } = setup()
+    button('Demo').click()
+    expect(onTemplate).toHaveBeenCalledWith('Demo')
+  })
+
+  it('focuses the first template', () => {
+    const { button } = setup()
+    expect(document.activeElement).toBe(button('Blank'))
+  })
+
+  it('asks to open a file', () => {
+    const { button, onOpen } = setup()
+    button('Open a song file…').click()
+    expect(onOpen).toHaveBeenCalledOnce()
+  })
+
+  it('closes with the ✕ button or Esc', () => {
+    const { button, onClose } = setup()
+    button('Close').click()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows an error when there is one', () => {
+    const { getByRole } = setup('This file is not a song file.')
+    expect(getByRole('alert').textContent).toContain('This file is not a song file.')
+  })
+
+  it('is a modal dialog', () => {
+    const { getByRole } = setup()
+    expect(getByRole('dialog').getAttribute('aria-modal')).toBe('true')
+  })
+})

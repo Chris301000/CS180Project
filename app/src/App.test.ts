@@ -1,5 +1,5 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
-import { tick } from 'svelte'
+import { flushSync, tick } from 'svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.svelte'
 import { RecordingBackend } from './lib/audio/recordingBackend'
@@ -8,10 +8,13 @@ import { createDemoSong, songFromNotes } from './lib/song/song'
 
 const key = (init: KeyboardEventInit) => window.dispatchEvent(new KeyboardEvent('keydown', init))
 
-function setup() {
+/** Starts the app and picks a template in the startup dialog. Most tests want the demo song to work with. */
+function setup(template = 'Demo') {
   const { container, getByLabelText, getByTestId, getByText, queryByRole } = render(App, {
     backend: new RecordingBackend(),
   })
+  ;(getByText(template, { selector: 'button' }) as HTMLButtonElement).click()
+  flushSync()
   const grid = container.querySelector('.grid')!
   const notes = () => container.querySelectorAll('.note').length
   // Top row of the grid, where the demo song has no notes.
@@ -211,5 +214,74 @@ describe('opening song files', () => {
     await openFile('not a song')
     await waitFor(() => expect(queryByRole('alert')).toBeTruthy())
     expect(notes()).toBe(start)
+  })
+})
+
+describe('startup dialog', () => {
+  function launch() {
+    const view = render(App, { backend: new RecordingBackend() })
+    const dialog = () => view.queryByRole('dialog')
+    const button = (name: string) => view.getByRole('button', { name }) as HTMLButtonElement
+    const openFile = async (text: string) => {
+      const input = view.getByTestId('song-file-input') as HTMLInputElement
+      await fireEvent.change(input, { target: { files: [new File([text], 'song.litedaw.json')] } })
+    }
+    const patternsMessage = () => view.queryAllByText('This song has no patterns.').length > 0
+    return { ...view, dialog, button, openFile, patternsMessage }
+  }
+
+  it('shows on launch over a blank song', () => {
+    const { dialog, patternsMessage } = launch()
+    expect(dialog()).toBeTruthy()
+    expect(patternsMessage()).toBe(true)
+  })
+
+  it('starts a template as a new project with nothing to undo', () => {
+    const { dialog, button, container } = launch()
+    button('Demo').click()
+    flushSync()
+    expect(dialog()).toBeNull()
+    expect(container.querySelectorAll('.note').length).toBeGreaterThan(0)
+    expect(button('Undo').disabled).toBe(true)
+  })
+
+  it('just closes for Blank, keeping the empty song', () => {
+    const { dialog, button, patternsMessage } = launch()
+    button('Blank').click()
+    flushSync()
+    expect(dialog()).toBeNull()
+    expect(patternsMessage()).toBe(true)
+  })
+
+  it('closes with Esc, keeping the empty song', () => {
+    const { dialog, patternsMessage } = launch()
+    key({ key: 'Escape' })
+    flushSync()
+    expect(dialog()).toBeNull()
+    expect(patternsMessage()).toBe(true)
+  })
+
+  it('ignores the app shortcuts while open', () => {
+    const { dialog, button } = launch()
+    key({ code: 'Space' })
+    flushSync()
+    expect(dialog()).toBeTruthy()
+    expect(button('Play')).toBeTruthy()
+  })
+
+  it('opens a song file as a new project with nothing to undo', async () => {
+    const { dialog, button, openFile, container } = launch()
+    const song = createDemoSong()
+    await openFile(serializeSong(songFromNotes(song, song.patterns[0].notes.slice(0, 2))))
+    await waitFor(() => expect(dialog()).toBeNull())
+    expect(container.querySelectorAll('.note').length).toBe(2)
+    expect(button('Undo').disabled).toBe(true)
+  })
+
+  it('stays open and shows the problem for a bad file', async () => {
+    const { dialog, openFile, getByRole } = launch()
+    await openFile('not a song')
+    await waitFor(() => expect(getByRole('dialog').textContent).toContain('not a song file'))
+    expect(dialog()).toBeTruthy()
   })
 })

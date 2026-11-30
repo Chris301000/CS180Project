@@ -23,6 +23,13 @@ export class History<T> {
     return this.future.length > 0
   }
 
+  /** Starts over from `present` with nothing to undo or redo, e.g. for a new project. */
+  reset(present: T) {
+    this.present = present
+    this.past = []
+    this.future = []
+  }
+
   push(next: T) {
     if (next === this.present) return
     this.past.push(this.present)

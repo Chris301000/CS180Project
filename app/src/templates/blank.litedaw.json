@@ -1,0 +1,13 @@
+{
+  "format": "lite-daw-song",
+  "version": 3,
+  "song": {
+    "bpm": 120,
+    "ppq": 96,
+    "beatsPerBar": 4,
+    "bars": 16,
+    "tracks": [],
+    "patterns": [],
+    "clips": []
+  }
+}

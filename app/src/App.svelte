@@ -1,13 +1,13 @@
 <script lang="ts">
   import PianoRoll from './lib/pianoroll/PianoRoll.svelte'
   import Window from './lib/ui/Window.svelte'
+  import StartupDialog from './lib/ui/StartupDialog.svelte'
   import type { AudioBackend } from './lib/audio/backend'
   import { AudioPlayer } from './lib/audio/player'
   import Playlist from './lib/playlist/Playlist.svelte'
   import InstrumentPanel from './lib/instruments/InstrumentPanel.svelte'
   import type { Instrument } from './lib/instruments/definitions'
   import {
-    createDemoSong,
     createPattern,
     createTrack,
     findPattern,
@@ -23,6 +23,7 @@
   import { History } from './lib/song/history'
   import type { Viewport } from './lib/song/coords'
   import { parseSong, serializeSong, SongFileError, SONG_FILE_EXTENSION } from './lib/song/songFile'
+  import { createBlankSong, loadTemplate, TEMPLATES } from './lib/song/templates'
 
   let { backend }: { backend: AudioBackend } = $props()
 
@@ -35,7 +36,9 @@
     { label: 'None', beats: 0 },
   ]
 
-  const history = new History(createDemoSong())
+  // The app starts with a blank song, and the startup dialog offers what to
+  // begin with instead.
+  const history = new History(createBlankSong())
 
   // The song is replaced as a whole on each edit (rather than mutated deeply),
   // so $state.raw avoids proxying every note object.
@@ -84,13 +87,46 @@
   async function openSong(file: File) {
     try {
       const loaded = parseSong(await file.text())
-      // The old position may be past the end of the new song.
-      transport.stop()
-      edit(loaded)
+      if (startupOpen) {
+        startProject(loaded)
+      } else {
+        // The old position may be past the end of the new song.
+        transport.stop()
+        edit(loaded)
+      }
       fileError = ''
     } catch (err) {
       fileError = err instanceof SongFileError ? err.message : 'Could not read that file.'
     }
+  }
+
+  // The startup dialog, shown on every launch. What it starts becomes a new
+  // project: the song is replaced with nothing to undo back to.
+  let startupOpen = $state(true)
+
+  function startProject(next: Song) {
+    transport.stop()
+    history.reset(next)
+    syncHistory()
+    openPatternId = next.patterns[0]?.id ?? ''
+    startupOpen = false
+  }
+
+  function startFromTemplate(name: string) {
+    const template = TEMPLATES.find((t) => t.name === name)
+    if (!template) return
+    try {
+      startProject(loadTemplate(template))
+      fileError = ''
+    } catch (err) {
+      fileError = err instanceof SongFileError ? `The ${name} template is broken: ${err.message}` : `Could not load the ${name} template.`
+    }
+  }
+
+  /** ✕ or Esc. The song is still the blank one the app started with, so that's what's kept. */
+  function closeStartup() {
+    startupOpen = false
+    fileError = ''
   }
 
   function onFileChosen(e: Event) {
@@ -225,6 +261,8 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
+    // The startup dialog handles its own keys, and nothing behind it should react.
+    if (startupOpen) return
     if (e.target instanceof HTMLElement && e.target.closest('input, select, textarea')) return
     const mod = e.metaKey || e.ctrlKey
     if (e.code === 'Space') {
@@ -443,6 +481,16 @@
       </Window>
     {/if}
   </main>
+
+  {#if startupOpen}
+    <StartupDialog
+      templates={TEMPLATES.map((t) => t.name)}
+      error={fileError}
+      onTemplate={startFromTemplate}
+      onOpen={() => fileInput.click()}
+      onClose={closeStartup}
+    />
+  {/if}
 </div>
 
 <style>
