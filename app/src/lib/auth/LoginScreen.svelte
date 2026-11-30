@@ -75,7 +75,7 @@
 
 <div class="screen">
   <form class="card" onsubmit={onSubmit} aria-label={mode === 'login' ? 'Log in' : 'Sign up'}>
-    <h1>Lite DAW</h1>
+    <h1>GRWBY</h1>
 
     <div class="tabs" role="tablist">
       <button

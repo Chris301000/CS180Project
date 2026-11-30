@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Plugins on the approved list are code that runs inside Lite DAW, so each one is reviewed before it's added. Reviews are done by volunteers and may take a while.
+        Plugins on the approved list are code that runs inside GRWBY, so each one is reviewed before it's added. Reviews are done by volunteers and may take a while.
 
         This form is public. Don't use it to report a security problem, and don't include passwords, keys or private links.
 
