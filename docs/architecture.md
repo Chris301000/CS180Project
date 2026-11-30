@@ -1,116 +1,174 @@
 # Architecture
 
-The song data is the single source of truth. User controls change it through
-`History`, the piano roll draws it, and the audio side reads it to make sound.
-`Transport` owns playback position, so the playhead and the audio stay in sync.
+How GRWBY fits together. For setup, see the [README](../README.md).
 
-Green boxes exist in the code today, and grey dashed boxes are planned. Arrows
-show the direction data or commands flow. `SongData` appears in all three
-diagrams, and it is the same object each time.
+The song is the single source of truth. The views draw it, edits replace it with a
+new version, and the audio side reads it to make sound. `Transport` owns the playback
+position, so the playhead and the audio stay in sync.
 
-## Editing
+Arrows show the direction data or commands flow. `Song` appears in several diagrams,
+and it is the same object each time. Grey dashed boxes are planned.
 
-Every change to the song goes through `History`, and the piano roll redraws from
-the result.
+## The song
 
 ```mermaid
 flowchart LR
-  Roll["PianoRoll"] -- "note edits" --> History["History"]
-  UndoRedo["Undo / Redo"] -- "undo, redo" --> History
-  Instruments["Instrument panel"] -- "add synth, change settings" --> History
-  Tempo["Tempo control"] -- "tempo change" --> History
-  Importer["Importer"] -- "validated song" --> History
-  History -- "current song" --> Song["SongData<br/>notes, tracks, tempo, synth settings"]
-  Song -- "redraw" --> Roll
-  View["Zoom / Snap"] --> ViewState["View state<br/>zoom, snap, selection"]
-  ViewState -- "layout" --> Roll
-
-  classDef built fill:#d9f2c4,stroke:#5d9a36,color:#1c2b12
-  classDef planned fill:#f3f3f3,stroke:#888,color:#222,stroke-dasharray:5 3
-  class Roll,UndoRedo,View,History,Song,ViewState,Importer built
-  class Instruments,Tempo planned
+  Song["Song<br/>tempo, length"] --> Tracks["Tracks"]
+  Song --> Patterns["Patterns<br/>length, volume"]
+  Song --> Clips["Clips<br/>start, offset, length"]
+  Patterns --> Notes["Notes"]
+  Patterns --> Instrument["Instrument<br/>Simple, FM or WAM plugin"]
+  Clips -. "plays" .-> Patterns
+  Clips -. "is on" .-> Tracks
 ```
+
+A pattern is a set of notes with one instrument. A clip places part of a pattern on a
+track, and a pattern can be placed any number of times. Positions and lengths are in
+ticks (96 per beat), so they depend on neither the zoom nor the tempo.
+
+## Editing
+
+Views never change the song. They report a new one to `App`, which puts it in
+`History`.
+
+```mermaid
+flowchart LR
+  Playlist["Playlist"] -- "onEdit" --> App["App<br/>edit()"]
+  Roll["PianoRoll"] -- "onEdit" --> App
+  Panel["InstrumentPanel"] -- "onInput, onChange" --> App
+  Menu["ItemMenu"] -- "rename, delete" --> App
+  Dialog["StartupDialog, MySongs,<br/>Open"] -- "a different song" --> App
+  Tempo["Tempo control"] -- "tempo change" --> App
+  App -- "push, reset, undo, redo" --> History["History"]
+  History -- "current song" --> Song["Song"]
+  Song -- "redraw" --> Views["All views"]
+
+  classDef planned fill:#f3f3f3,stroke:#888,color:#222,stroke-dasharray:5 3
+  class Tempo planned
+```
+
+The new songs are made by pure functions in `edits.ts` and `clips.ts`. A drag, knob
+turn or slider move is previewed while it happens, and recorded once, as one undo step,
+when it ends.
 
 ## Playback
 
-`Transport` owns the position. The playhead and the audio both follow it.
-Everything inside the `AudioBackend` box is hidden from the rest of the app.
+`Transport` owns the position. The playhead and the audio both follow it. Everything
+inside the `AudioBackend` box is hidden from the rest of the app.
 
 ```mermaid
 flowchart LR
   Play["Play / Pause / Stop / Seek"] -- "commands" --> Transport["Transport<br/>position and clock"]
-  Transport -- "playhead position" --> Roll["PianoRoll"]
+  Transport -- "playhead position" --> Views["Playlist, PianoRoll"]
   Transport -- "position, play state" --> Player["AudioPlayer<br/>schedules notes"]
-  Song["SongData"] -- "notes, tempo, synth settings" --> Player
-  Player -- "notes with exact times" --> Backend
+  Song["Song"] -- "clips, notes, instruments" --> Player
+  Player -- "channels, notes with exact times" --> Backend
   Volume["Volume"] -- "master gain" --> Backend
   Backend -- "audio clock" --> Transport
 
   subgraph Backend["AudioBackend: WebAudioBackend"]
-    Voices["Voices"] --> Master["Master gain"] --> Output["Audio output"]
+    Channels["Channels<br/>one per pattern"] --> Engine["InstrumentEngine"]
+    Engine --> Gain["Pattern volume"] --> Master["Master gain"] --> Output["Audio output"]
   end
-
-  classDef built fill:#d9f2c4,stroke:#5d9a36,color:#1c2b12
-  class Play,Transport,Roll,Song,Player,Volume,Voices,Master,Output built
 ```
 
-## Files
+Every pattern has one channel, which lives as long as the pattern does and holds one
+engine:
+
+- **Voice engines** (Simple and FM) build a short-lived voice for each note.
+- **The WAM engine** creates the plugin once, and sends it timed MIDI events. It hands
+  the plugin's interface and settings to `WamEditor` through a `PluginHandle`.
+
+`AudioPlayer` runs on a 25 ms timer and queues notes 100 ms ahead.
+
+## Files and accounts
 
 ```mermaid
 flowchart LR
-  Files["Save / Import / Export"] -- "save" --> Saver["Saver"]
-  Song["SongData"] -- "serialized song" --> Saver
-  Files -- "open file" --> Importer["Importer"]
-  Importer -- "validated song" --> History["History"]
-  Files -- "export" --> Wav["WAV export"]
-  Song -- "song to render" --> Wav
-  Wav -- "offline render" --> Backend["Offline AudioBackend"]
-
-  classDef built fill:#d9f2c4,stroke:#5d9a36,color:#1c2b12
-  classDef planned fill:#f3f3f3,stroke:#888,color:#222,stroke-dasharray:5 3
-  class Files,Song,History,Saver,Importer built
-  class Wav,Backend planned
+  Gate["AuthGate"] -- "account or guest" --> App["App"]
+  Login["LoginScreen"] -- "log in, sign up" --> Auth["Supabase Auth"]
+  Auth -- "session" --> Gate
+  App -- "save, load, list, remove" --> Store["SongStore"]
+  Store --> Db["Supabase songs table"]
+  App -- "song" --> File["songFile.ts<br/>serializeSong, parseSong"]
+  File -- "checked song" --> App
+  Store -- "same JSON as a file" --> File
+  Disk["Song files, templates"] --> File
 ```
+
+`App` is only shown after logging in or continuing as a guest. Songs in an account are
+stored as the same JSON as a song file, so both go through `parseSong`. Which rows a
+user can reach is decided by Row Level Security in the database, not by the app.
+
+## Export
+
+```mermaid
+flowchart LR
+  Dialog["ExportDialog"] --> App["App"]
+  App -- "JSON" --> File["serializeSong"]
+  App -- "MP3, WAV" --> Render["renderSong"]
+  Render -- "built-in synths only" --> Offline["OfflineAudioContext"]
+  Render -- "any plugin" --> Record["recordSong<br/>real time, silent"]
+  Offline -- "samples" --> Encode["WAV writer, or<br/>MP3 encoder in a worker"]
+  Record -- "samples" --> Encode
+  Encode --> Download["Download"]
+  File --> Download
+```
+
+Both ways of rendering reuse the playback engines and `notesStartingIn`. Songs with
+plugins are recorded in real time because a plugin may do some of its work on the main
+thread at real-world speed, which a faster render would leave behind.
 
 ## Rules
 
-- **All song changes go through `History`.** That includes note edits, tempo,
-  synth settings and imports, so undo always works and nothing bypasses it.
-- **`SongData` stays plain and JSON-serializable.** It holds synth *settings*.
-  Live voices and audio nodes belong to the backend, which works from
-  those settings.
+- **All song changes go through `History`.** Edits never change a song in place. They
+  return a new one, or the same object if nothing changed, so undo always works and has
+  no empty steps. Loading another song while signed in, or from the dialog at launch,
+  starts the history over instead, so undo can't bring back one song and save it over
+  another.
+- **`Song` stays plain and JSON-serializable.** It holds instrument *settings*. Live
+  engines and audio nodes belong to the audio side, which works from those settings.
 - **`Transport` is the only owner of playback position.** Its clock comes from
   `AudioBackend.now()`, so the playhead and the sound share one timeline.
-- **View state is not song state.** Zoom, snap and selection are not saved with
-  the song or tracked by undo.
-- **The audio API is hidden behind `AudioBackend`.** The anticipated change is
-  replacing Web Audio, so nothing outside `WebAudioBackend` may use Web Audio
-  types. The interface speaks in notes and seconds, which suits both
-  schedule-ahead and pull-based APIs. Replacing the API means writing a new
-  backend and choosing it in `main.ts`. Synth sound code would be rewritten, but
-  saved songs keep working because `SynthSettings` is plain data.
-- **WAV export should be another `AudioBackend`,** so it reuses the scheduling
-  and note model instead of a separate path.
-- **Imported songs are validated first,** and their note IDs must not collide
-  with IDs created afterwards. Song files don't store note IDs at all; notes
-  get fresh ones when a file is opened.
-- **Song files carry a `format` and `version`.** Bump `SONG_FILE_VERSION` when
-  the saved shape changes, and keep `parseSong` able to read older versions.
+- **View state is not song state.** Zoom, snap, selection, window positions and the
+  toolbar's volume are not saved with the song or tracked by undo.
+- **The audio API is hidden behind `AudioBackend`.** The anticipated change is replacing
+  Web Audio, so views, songs and playback never use Web Audio types. Playing through
+  another API means writing a new backend and choosing it in `main.ts`, and export goes
+  through `SongRenderer` in the same way. Saved songs keep working.
+- **A new kind of instrument** adds its settings to `definitions.ts`, its editor to
+  `editors.ts` and its engine to `voices.ts`. TypeScript reports any that's missing.
+- **Only approved plugins load.** A plugin is third-party code that runs in the app's
+  page, so a song naming any other URL keeps it but doesn't load it. Never load a plugin
+  because a song says to. Approved plugins are in `WAM_PLUGINS`.
+- **Songs from outside are checked first** by `parseSong`. Song files store no IDs
+  (clips point to patterns and tracks by position). Everything gets fresh IDs when a
+  file is opened, so they can't collide.
+- **Song files carry a `format` and `version`.** Raise `SONG_FILE_VERSION` when the saved
+  shape changes, and keep `parseSong` able to read older versions. The format's name
+  (`lite-daw-song`, `.litedaw.json`) is from before the project was called GRWBY, and
+  stays so existing songs still open.
 
 ## Where it lives in the code
 
-| Diagram box | Code |
-| --- | --- |
-| `PianoRoll` | `app/src/lib/pianoroll/PianoRoll.svelte` |
-| `History` | `app/src/lib/song/history.ts` |
-| `SongData` | `app/src/lib/song/song.ts`, changed through `edits.ts` |
-| `Transport` | `app/src/lib/song/transport.ts` |
-| `AudioBackend` | `app/src/lib/audio/backend.ts` |
-| Web Audio implementation | `app/src/lib/audio/webAudioBackend.ts` |
-| Silent backend for tests | `app/src/lib/audio/recordingBackend.ts` |
-| `AudioPlayer` | `app/src/lib/audio/player.ts` |
-| `Saver`, `Importer` (file format, validation) | `app/src/lib/song/songFile.ts` |
-| Toolbar controls, wiring, Save / Open buttons | `app/src/App.svelte` |
+Paths are under `app/src/`.
 
-Selection currently lives inside `PianoRoll.svelte`, and zoom and snap in
-`App.svelte`. There is no separate view-state module yet.
+| Part | Code |
+| --- | --- |
+| Toolbar, windows, wiring | `App.svelte` |
+| `Song`, tracks, patterns, clips | `lib/song/song.ts` |
+| Edits | `lib/song/edits.ts` (notes, patterns, tracks), `lib/song/clips.ts` (clips) |
+| `History` | `lib/song/history.ts` |
+| `Transport` | `lib/song/transport.ts` |
+| Song files, templates | `lib/song/songFile.ts`, `lib/song/templates.ts` |
+| Playlist, piano roll | `lib/playlist/Playlist.svelte`, `lib/pianoroll/PianoRoll.svelte` |
+| Instruments and their editors | `lib/instruments/` |
+| Windows, dialogs, menus, knobs | `lib/ui/` |
+| `AudioBackend` | `lib/audio/backend.ts` |
+| Web Audio backend | `lib/audio/webAudioBackend.ts` |
+| Silent backend for tests | `lib/audio/recordingBackend.ts` |
+| `AudioPlayer` | `lib/audio/player.ts` |
+| Engines | `lib/audio/voices.ts` (built in), `lib/audio/wamEngine.ts` (plugins) |
+| Rendering for export | `lib/audio/render.ts`, `lib/audio/record.ts`, `lib/audio/recorder.ts` |
+| Export dialog and encoders | `lib/export/` |
+| Login and accounts | `lib/auth/`, `lib/cloud/` |

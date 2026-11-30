@@ -17,11 +17,17 @@
     "@testing-library/svelte": "^5.4.2",
     "@tsconfig/svelte": "^5.0.8",
     "@types/node": "^24.19.2",
+    "@webaudiomodules/api": "2.0.0-alpha.6",
     "jsdom": "^30.1.3",
     "svelte": "^5.57.2",
     "svelte-check": "^4.7.7",
     "typescript": "~6.0.3",
     "vite": "^8.3.4",
     "vitest": "^5.0.5"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
+    "@webaudiomodules/sdk": "0.0.12",
+    "wasm-media-encoders": "0.7.0"
   }
 }
