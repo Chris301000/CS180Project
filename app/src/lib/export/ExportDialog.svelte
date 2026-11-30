@@ -3,7 +3,7 @@
 
   /** The formats a song can be exported in, in the order they're listed. */
   const FORMATS: { id: ExportFormat; label: string; about: string }[] = [
-    { id: 'json', label: 'JSON', about: 'The project, to open and edit again in Lite DAW' },
+    { id: 'json', label: 'JSON', about: 'The project, to open and edit again in GRWBY' },
     { id: 'mp3', label: 'MP3', about: 'Audio as a small file, good for sharing' },
     { id: 'wav', label: 'WAV', about: 'Audio in full quality, as a large file' },
   ]
