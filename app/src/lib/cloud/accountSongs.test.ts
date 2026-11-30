@@ -1,8 +1,10 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
+import { flushSync } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App.svelte'
 import { RecordingBackend } from '../audio/recordingBackend'
 import { createDemoSong, type Song } from '../song/song'
+import { serializeSong } from '../song/songFile'
 import type { SongStore, SongSummary } from './songStore'
 
 /** An in-memory stand-in for the Supabase `songs` table. */
@@ -25,11 +27,18 @@ function memoryStore(initial: { name: string; song: Song }[] = []) {
   return { store, rows }
 }
 
-function setup(store: SongStore) {
-  const view = render(App, {
+/** Starts the app signed in, with the startup dialog still open. */
+const launch = (store: SongStore) =>
+  render(App, {
     backend: new RecordingBackend(),
     account: { username: 'chris', onLogOut: vi.fn(), songs: store },
   })
+
+/** Starts the app signed in, and picks the demo song in the startup dialog. */
+function setup(store: SongStore) {
+  const view = launch(store)
+  view.getByRole('button', { name: 'Demo' }).click()
+  flushSync()
   const status = () => view.container.querySelector('.save-status')?.textContent
   const changeBars = (bars: number) =>
     fireEvent.change(view.container.querySelector('input.bars')!, { target: { value: String(bars) } })
@@ -131,12 +140,13 @@ describe('My songs', () => {
 describe('several songs in one session', () => {
   const noteCount = (container: HTMLElement) => container.querySelectorAll('.note').length
 
-  it('New starts a blank, unsaved song with nothing to undo', async () => {
+  it('New, then Blank, starts a blank, unsaved song with nothing to undo', async () => {
     const { store } = memoryStore()
     const { container, getByRole, getByLabelText, status } = setup(store)
     expect(noteCount(container)).toBeGreaterThan(0)
 
     await fireEvent.click(getByRole('button', { name: 'New' }))
+    await fireEvent.click(getByRole('button', { name: 'Blank' }))
 
     expect(noteCount(container)).toBe(0)
     expect((getByLabelText('Song name') as HTMLInputElement).value).toBe('Untitled')
@@ -152,6 +162,7 @@ describe('several songs in one session', () => {
     await waitFor(() => expect(status()).toBe('Saved'))
 
     await fireEvent.click(getByRole('button', { name: 'New' }))
+    await fireEvent.click(getByRole('button', { name: 'Blank' }))
     await fireEvent.input(getByLabelText('Song name'), { target: { value: 'Second' } })
     await fireEvent.click(getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(status()).toBe('Saved'))
@@ -159,18 +170,19 @@ describe('several songs in one session', () => {
     expect([...rows.values()].map((r) => r.summary.name)).toEqual(['First', 'Second'])
   })
 
-  it('asks before New throws away unsaved changes, and keeps them if cancelled', async () => {
+  it('asks before a template picked after New throws away unsaved changes, and keeps them if cancelled', async () => {
     const { store } = memoryStore()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const { container, getByRole, changeBars } = setup(store)
     await changeBars(12)
 
     await fireEvent.click(getByRole('button', { name: 'New' }))
+    await fireEvent.click(getByRole('button', { name: 'Blank' }))
     expect(confirm).toHaveBeenCalledOnce()
     expect(noteCount(container)).toBeGreaterThan(0)
 
     confirm.mockReturnValue(true)
-    await fireEvent.click(getByRole('button', { name: 'New' }))
+    await fireEvent.click(getByRole('button', { name: 'Blank' }))
     expect(noteCount(container)).toBe(0)
   })
 
@@ -179,8 +191,44 @@ describe('several songs in one session', () => {
     const confirm = vi.spyOn(window, 'confirm')
     const { getByRole } = setup(store)
     await fireEvent.click(getByRole('button', { name: 'New' }))
+    await fireEvent.click(getByRole('button', { name: 'Blank' }))
     await fireEvent.click(getByRole('button', { name: 'New' }))
+    await fireEvent.click(getByRole('button', { name: 'Blank' }))
     expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('keeps the song linked to its saved copy when the New dialog is closed', async () => {
+    const { store, rows } = memoryStore()
+    const { getByRole, getByLabelText, queryByRole, status, changeBars } = setup(store)
+    await fireEvent.click(getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(status()).toBe('Saved'))
+    await changeBars(12)
+    const confirm = vi.spyOn(window, 'confirm')
+
+    await fireEvent.click(getByRole('button', { name: 'New' }))
+    await fireEvent.click(within(getByRole('dialog')).getByRole('button', { name: 'Close' }))
+
+    expect(queryByRole('dialog')).toBeNull()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(status()).toBe('Unsaved changes')
+    expect(getByLabelText('Undo')).toHaveProperty('disabled', false)
+    await fireEvent.click(getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(rows.get('song-1')!.song.bars).toBe(12))
+    expect(rows.size).toBe(1)
+  })
+
+  it('asks once before opening a saved song over unsaved changes from the New dialog', async () => {
+    const { store } = memoryStore([{ name: 'Slow jam', song: { ...createDemoSong(), bpm: 90 } }])
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { getByRole, findByRole, queryByRole, getByText, changeBars } = setup(store)
+    await changeBars(12)
+    await fireEvent.click(getByRole('button', { name: 'New' }))
+    await fireEvent.click(getByRole('button', { name: 'My songs…' }))
+    const dialog = await findByRole('dialog', { name: 'My songs' })
+    await fireEvent.click(await within(dialog).findByTitle('Open Slow jam'))
+    await waitFor(() => expect(queryByRole('dialog')).toBeNull())
+    expect(getByText('90 BPM')).toBeTruthy()
+    expect(confirm).toHaveBeenCalledOnce()
   })
 
   it('Save as new makes a separate copy and leaves the original alone', async () => {
@@ -228,5 +276,62 @@ describe('several songs in one session', () => {
     await fireEvent.click(getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(store.save).toHaveBeenCalled())
     expect(rows.get('song-1')!.song.bpm).toBe(90)
+  })
+})
+
+describe('startup dialog when signed in', () => {
+  const slowSong = { ...createDemoSong(), bpm: 90 }
+  const nameOf = (view: ReturnType<typeof launch>) => (view.getByLabelText('Song name') as HTMLInputElement).value
+
+  it('starts a template as a new song that is not saved yet', () => {
+    const { store } = memoryStore()
+    const view = setup(store)
+    expect(view.status()).toBe('Not saved yet')
+    expect(nameOf(view)).toBe('Untitled')
+    expect(view.getByLabelText('Undo')).toHaveProperty('disabled', true)
+  })
+
+  it("doesn't count a template as unsaved work", async () => {
+    const { store } = memoryStore()
+    const confirm = vi.spyOn(window, 'confirm')
+    const { getByRole } = setup(store)
+    await fireEvent.click(getByRole('button', { name: 'New' }))
+    await fireEvent.click(getByRole('button', { name: 'Blank' }))
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('names the song after an opened file', async () => {
+    const { store } = memoryStore()
+    const view = launch(store)
+    const files = [new File([serializeSong(slowSong)], 'Slow jam.litedaw.json')]
+    await fireEvent.change(view.getByTestId('song-file-input'), { target: { files } })
+    await waitFor(() => expect(view.queryByRole('dialog')).toBeNull())
+    expect(nameOf(view)).toBe('Slow jam')
+  })
+
+  it('opens a saved song, and saving writes back to it', async () => {
+    const { store, rows } = memoryStore([{ name: 'Slow jam', song: slowSong }])
+    const view = launch(store)
+    await fireEvent.click(view.getByRole('button', { name: 'My songs…' }))
+    const dialog = await view.findByRole('dialog', { name: 'My songs' })
+    await fireEvent.click(await within(dialog).findByTitle('Open Slow jam'))
+    await waitFor(() => expect(view.queryByRole('dialog')).toBeNull())
+    expect(nameOf(view)).toBe('Slow jam')
+
+    await fireEvent.change(view.container.querySelector('input.bars')!, { target: { value: '12' } })
+    await fireEvent.click(view.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(rows.get('song-1')!.song.bars).toBe(12))
+    expect(rows.size).toBe(1)
+  })
+
+  it('comes back when My songs is closed with Esc', async () => {
+    const { store } = memoryStore()
+    const view = launch(store)
+    await fireEvent.click(view.getByRole('button', { name: 'My songs…' }))
+    expect(view.queryByRole('dialog', { name: 'Start a project' })).toBeNull()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    flushSync()
+    expect(view.getByRole('dialog', { name: 'Start a project' })).toBeTruthy()
+    expect(view.queryByRole('dialog', { name: 'My songs' })).toBeNull()
   })
 })

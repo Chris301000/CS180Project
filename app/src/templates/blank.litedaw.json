@@ -1,0 +1,38 @@
+{
+  "format": "lite-daw-song",
+  "version": 3,
+  "song": {
+    "bpm": 120,
+    "ppq": 96,
+    "beatsPerBar": 4,
+    "bars": 16,
+    "tracks": [
+      {
+        "name": "Track 1"
+      }
+    ],
+    "patterns": [
+      {
+        "name": "Pattern 1",
+        "length": 6144,
+        "volume": 1,
+        "instrument": {
+          "type": "basic",
+          "wave": "sawtooth",
+          "attack": 0.01,
+          "release": 0.05
+        },
+        "notes": []
+      }
+    ],
+    "clips": [
+      {
+        "pattern": 0,
+        "track": 0,
+        "start": 0,
+        "offset": 0,
+        "length": 6144
+      }
+    ]
+  }
+}

@@ -1,0 +1,218 @@
+{
+  "format": "lite-daw-song",
+  "version": 3,
+  "song": {
+    "bpm": 120,
+    "ppq": 96,
+    "beatsPerBar": 4,
+    "bars": 16,
+    "tracks": [
+      {
+        "name": "Chords"
+      },
+      {
+        "name": "Melody"
+      }
+    ],
+    "patterns": [
+      {
+        "name": "Chords",
+        "length": 1536,
+        "volume": 1,
+        "instrument": {
+          "type": "basic",
+          "wave": "sawtooth",
+          "attack": 0.01,
+          "release": 0.05
+        },
+        "notes": [
+          {
+            "pitch": 48,
+            "start": 0,
+            "duration": 384,
+            "velocity": 0.6
+          },
+          {
+            "pitch": 55,
+            "start": 0,
+            "duration": 384,
+            "velocity": 0.6
+          },
+          {
+            "pitch": 64,
+            "start": 0,
+            "duration": 384,
+            "velocity": 0.6
+          },
+          {
+            "pitch": 45,
+            "start": 384,
+            "duration": 384,
+            "velocity": 0.6
+          },
+          {
+            "pitch": 52,
+            "start": 384,
+            "duration": 384,
+            "velocity": 0.6
+          },
+          {
+            "pitch": 60,
+            "start": 384,
+            "duration": 384,
+            "velocity": 0.6
+          },
+          {
+            "pitch": 41,
+            "start": 768,
+            "duration": 384,
+            "velocity": 0.6
+          },
+          {
+            "pitch": 48,
+            "start": 768,
+            "duration": 384,
+            "velocity": 0.6
+          },
+          {
+            "pitch": 57,
+            "start": 768,
+            "duration": 384,
+            "velocity": 0.6
+          },
+          {
+            "pitch": 43,
+            "start": 1152,
+            "duration": 384,
+            "velocity": 0.6
+          },
+          {
+            "pitch": 50,
+            "start": 1152,
+            "duration": 384,
+            "velocity": 0.6
+          },
+          {
+            "pitch": 59,
+            "start": 1152,
+            "duration": 384,
+            "velocity": 0.6
+          }
+        ]
+      },
+      {
+        "name": "Melody",
+        "length": 1536,
+        "volume": 1,
+        "instrument": {
+          "type": "basic",
+          "wave": "sawtooth",
+          "attack": 0.01,
+          "release": 0.05
+        },
+        "notes": [
+          {
+            "pitch": 72,
+            "start": 0,
+            "duration": 96,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 74,
+            "start": 96,
+            "duration": 48,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 76,
+            "start": 144,
+            "duration": 48,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 79,
+            "start": 192,
+            "duration": 192,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 76,
+            "start": 384,
+            "duration": 96,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 72,
+            "start": 480,
+            "duration": 96,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 69,
+            "start": 576,
+            "duration": 192,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 72,
+            "start": 768,
+            "duration": 48,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 74,
+            "start": 816,
+            "duration": 48,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 77,
+            "start": 864,
+            "duration": 288,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 79,
+            "start": 1152,
+            "duration": 96,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 77,
+            "start": 1248,
+            "duration": 96,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 74,
+            "start": 1344,
+            "duration": 96,
+            "velocity": 0.8
+          },
+          {
+            "pitch": 71,
+            "start": 1440,
+            "duration": 96,
+            "velocity": 0.8
+          }
+        ]
+      }
+    ],
+    "clips": [
+      {
+        "pattern": 0,
+        "track": 0,
+        "start": 0,
+        "offset": 0,
+        "length": 1536
+      },
+      {
+        "pattern": 1,
+        "track": 1,
+        "start": 0,
+        "offset": 0,
+        "length": 1536
+      }
+    ]
+  }
+}
