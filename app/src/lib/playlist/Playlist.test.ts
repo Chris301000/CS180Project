@@ -28,6 +28,7 @@ function setup(props: { selectedPatternId?: string | null } = {}) {
   const onSelectPattern = vi.fn<(id: string) => void>()
   const onNewPattern = vi.fn()
   const onAddTrack = vi.fn()
+  const onItemMenu = vi.fn()
   const { container, getByText } = render(Playlist, {
     song,
     transport: new Transport(() => song, () => 0),
@@ -39,6 +40,7 @@ function setup(props: { selectedPatternId?: string | null } = {}) {
     onOpenPattern,
     onNewPattern,
     onAddTrack,
+    onItemMenu,
   })
   const lanes = container.querySelector('.lanes')!
   const drag = (from: [number, number], to: [number, number], options?: PointerOptions) => {
@@ -65,6 +67,7 @@ function setup(props: { selectedPatternId?: string | null } = {}) {
     onOpenPattern,
     onNewPattern,
     onAddTrack,
+    onItemMenu,
     drag,
     click,
     lastSong,
@@ -172,6 +175,35 @@ describe('other actions', () => {
     expect(getByText('Bass')).toBeTruthy()
     getByText('+ Track').click()
     expect(onAddTrack).toHaveBeenCalledOnce()
+  })
+})
+
+describe('right-clicking', () => {
+  function rightClick(el: Element) {
+    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 12, clientY: 34 })
+    el.dispatchEvent(e)
+    return e
+  }
+
+  it("asks for a pattern's menu instead of the browser's, without selecting it", () => {
+    const { patternButton, pattern, onItemMenu, onSelectPattern, onEdit } = setup()
+    pointer(patternButton(), 'pointerdown', 12, 34, { button: 2 })
+    expect(rightClick(patternButton()).defaultPrevented).toBe(true)
+    expect(onItemMenu).toHaveBeenCalledExactlyOnceWith('pattern', pattern.id, 12, 34)
+    expect(onSelectPattern).not.toHaveBeenCalled()
+    expect(onEdit).not.toHaveBeenCalled()
+  })
+
+  it("asks for a track's menu from its name", () => {
+    const { getByText, tracks, onItemMenu } = setup()
+    expect(rightClick(getByText('Bass')).defaultPrevented).toBe(true)
+    expect(onItemMenu).toHaveBeenCalledExactlyOnceWith('track', tracks[1].id, 12, 34)
+  })
+
+  it('opens no menu over the clips, where right-click erases', () => {
+    const { lanes, onItemMenu } = setup()
+    rightClick(lanes)
+    expect(onItemMenu).not.toHaveBeenCalled()
   })
 })
 

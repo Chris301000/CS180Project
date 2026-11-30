@@ -236,6 +236,88 @@ describe('new song', () => {
   })
 })
 
+describe('renaming and deleting tracks and patterns', () => {
+  function setupMenu() {
+    const view = setup()
+    const { container, getByText, queryByRole } = view
+    const names = (selector: string) => [...container.querySelectorAll(selector)].map((el) => el.textContent!.trim())
+    const item = (selector: string, name: string) =>
+      [...container.querySelectorAll(selector)].find((el) => el.textContent!.trim() === name)!
+    const choose = async (selector: string, name: string, choice: string) => {
+      await fireEvent.contextMenu(item(selector, name))
+      await fireEvent.click(getByText(choice))
+    }
+    const undo = () => fireEvent.click(view.getByLabelText('Undo'))
+    const clips = () => container.querySelectorAll('.clip').length
+    const menu = () => queryByRole('dialog')
+    const tracks = () => names('.header')
+    const patterns = () => names('.pattern')
+    return { ...view, choose, undo, clips, menu, tracks, patterns, item }
+  }
+
+  it('deletes a track and its clips as one undo step', async () => {
+    const { choose, undo, clips, menu, tracks, patterns, getByLabelText } = setupMenu()
+    await choose('.header', 'Chords', 'Delete track')
+    expect(menu()).toBeNull()
+    expect(tracks()).toEqual(['Melody'])
+    expect(patterns()).toEqual(['Chords', 'Melody'])
+    expect(clips()).toBe(1)
+    await undo()
+    expect(tracks()).toEqual(['Chords', 'Melody'])
+    expect(clips()).toBe(2)
+    expect(getByLabelText('Undo')).toHaveProperty('disabled', true)
+  })
+
+  it('deletes the open pattern and its clips, and opens another', async () => {
+    const { choose, undo, clips, patterns, tracks, title } = setupMenu()
+    expect(title()).toContain('Chords')
+    await choose('.pattern', 'Chords', 'Delete pattern')
+    expect(patterns()).toEqual(['Melody'])
+    expect(tracks()).toEqual(['Chords', 'Melody'])
+    expect(clips()).toBe(1)
+    expect(title()).toContain('Melody')
+    await undo()
+    expect(patterns()).toEqual(['Chords', 'Melody'])
+    expect(clips()).toBe(2)
+  })
+
+  it('can delete everything and start adding again', async () => {
+    const { choose, clips, patterns, tracks, getByText } = setupMenu()
+    for (const name of ['Chords', 'Melody']) {
+      await choose('.pattern', name, 'Delete pattern')
+      await choose('.header', name, 'Delete track')
+    }
+    expect([patterns(), tracks(), clips()]).toEqual([[], [], 0])
+    await fireEvent.click(getByText('+ Pattern'))
+    await fireEvent.click(getByText('+ Track'))
+    expect([patterns(), tracks()]).toEqual([['Pattern 1'], ['Track 1']])
+  })
+
+  it.each([
+    ['.header', 'track'],
+    ['.pattern', 'pattern'],
+  ])('renames from %s as one undo step', async (selector, kind) => {
+    const { choose, undo, menu, tracks, patterns, getByLabelText, container } = setupMenu()
+    const shown = kind === 'track' ? tracks : patterns
+    await choose(selector, 'Melody', 'Rename')
+    await fireEvent.input(getByLabelText(`New ${kind} name`), { target: { value: 'Lead' } })
+    await fireEvent.submit(container.querySelector('form')!)
+    expect(menu()).toBeNull()
+    expect(shown()).toEqual(['Chords', 'Lead'])
+    await undo()
+    expect(shown()).toEqual(['Chords', 'Melody'])
+  })
+
+  it('changes nothing when the menu is closed', async () => {
+    const { item, menu, tracks, getByLabelText, getByText } = setupMenu()
+    await fireEvent.contextMenu(item('.header', 'Chords'))
+    await fireEvent.keyDown(getByText('Rename'), { key: 'Escape' })
+    expect(menu()).toBeNull()
+    expect(tracks()).toEqual(['Chords', 'Melody'])
+    expect(getByLabelText('Undo')).toHaveProperty('disabled', true)
+  })
+})
+
 describe('opening song files', () => {
   it('replaces the song, and undo brings the old one back', async () => {
     const { notes, openFile, getByLabelText } = setup()
