@@ -23,6 +23,10 @@ dist-ssr
 *.sln
 *.sw?
 
+# Playwright test results
+test-results/
+playwright-report/
+
 # Environment files (Supabase keys)
 .env
 .env.*

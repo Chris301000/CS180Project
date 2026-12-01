@@ -10,5 +10,6 @@ export default defineConfig({
   optimizeDeps: { include: ['wasm-media-encoders'] },
   test: {
     environment: 'jsdom',
+exclude: ['**/node_modules/**', 'e2e/**'],
   },
 })
